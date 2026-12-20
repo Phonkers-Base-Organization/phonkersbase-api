@@ -80,7 +80,7 @@ func Run() error {
 	router := gin.New()
 	router.Use(gin.Recovery())
 
-	if err := router.SetTrustedProxies([]string{"172.19.0.0/16"}); err != nil {
+	if err := router.SetTrustedProxies([]string{"10.42.0.0/16"}); err != nil {
 		return err
 	}
 
