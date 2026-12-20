@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pb-api
+resources:
+  - namespace.yaml
+  - secrets.enc.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+  - api/deployment.yaml
+  - api/service.yaml
+  - backup/pvc.yaml
+  - backup/cronjob.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: pg-backup-script
+    files:
+      - backup/pg_backup.sh
+generatorOptions:
+  disableNameSuffixHash: true
