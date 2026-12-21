@@ -81,7 +81,7 @@ Routes are grouped under `/api/v1` (behind the per-IP rate limiter) with three t
 
 Outside `/api/v1`: `GET /health` returns 204, and the `logger` middleware skips `/`, `/health`, and `/metrics`. A `requestTimeout(30 * time.Second)` middleware caps request duration.
 
-`router.SetTrustedProxies([]string{"172.19.0.0/16"})` trusts only the Docker network Traefik sits on (in production the API is fronted by Traefik on the `traefik-public` network), so `X-Forwarded-For` yields a real `ClientIP()` for rate limiting without letting arbitrary clients spoof it.
+`router.SetTrustedProxies([]string{"10.42.0.0/16"})` trusts only the k3s pod CIDR Traefik reaches pods from (in production the API is fronted by the cluster's Traefik), so `X-Forwarded-For` yields a real `ClientIP()` for rate limiting without letting arbitrary clients spoof it.
 
 ## Database
 
@@ -101,9 +101,10 @@ Base schema is `internal/migrations/00001_create_tables.sql`; `00002_admin_setup
 - `Dockerfile.dev` — Alpine + `air` for hot reload; source bind-mounted.
 - `Dockerfile.prod` — multi-stage: `golang:1.26.2-alpine` builder (CGO-disabled static binary) → `alpine:latest` runtime, runs as non-root `app` user.
 - `docker-compose.dev.yaml` — local API + Postgres 17 with healthchecks; dev `JWT_SECRET`/`DB_URL` are inline, so no `.env` is needed to boot locally.
-- `docker-compose.prod.yaml` — production compose, deployed via the `CD` GitHub Actions workflow over SSH. Serves `api.phonkersbase.com` through Traefik (labels on the `traefik-public` network, TLS via `myresolver`). Passes through `OTEL_EXPORTER_OTLP_ENDPOINT`/`_PROTOCOL`/`_HEADERS` from the server's `.env` (not in this repo — set manually alongside `JWT_SECRET`).
+- `docker-compose.prod.yaml` — legacy production compose (api + postgres behind Docker Traefik), no longer deployed; kept as the rollback path until a later cleanup.
+- `k8s/` — manifests for namespace `pb-api` on the k3s cluster, applied by Flux from `main`: `api/` Deployment + Service, `postgres/` StatefulSet + headless Service, `ingress.yaml` for `api.phonkersbase.com` (Traefik, TLS from its default ACME resolver), `backup/` CronJob (`0 3 * * *`, `pg_backup.sh` shipped via `configMapGenerator`: GFS dumps onto a PVC, then rsync to the remote backup host). Env secrets (`DB_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `OTEL_EXPORTER_OTLP_*`, `POSTGRES_PASSWORD`, `BACKUP_SSH_KEY`) live in `k8s/secrets.enc.yaml` (SOPS/age, edit the gitignored `k8s/secrets.yaml` and re-encrypt).
 
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yaml`): on push/PR to `main` — `go mod download`, `go build ./...`, `go test ./...`, `go vet ./...`, plus the single-migration-per-change guard.
-- **CD** (`.github/workflows/cd.yaml`): triggers after CI succeeds on `main`. Detects whether API code (`internal/`, `cmd/`, `go.mod`, `go.sum`, `Dockerfile.prod`) or `docker-compose.prod.yaml` changed (by diffing against the currently deployed image's revision label) and only rebuilds/redeploys when needed. Images tagged with `latest` and the commit SHA; deploy pulls and restarts via `docker compose` over SSH.
+- **CD** (`.github/workflows/cd.yaml`): triggers after CI succeeds on `main`. The `build-and-push` job detects whether API code (`internal/`, `cmd/`, `go.mod`, `go.sum`, `Dockerfile.prod`) changed by diffing against the tag currently pinned in `k8s/api/deployment.yaml` (a `placeholder` or equal tag forces a build), and builds/pushes `latest` plus the commit SHA. The `deploy` job then pins the SHA into `k8s/api/deployment.yaml` and commits `deploy: api <sha>` to `main` as `github-actions[bot]`; Flux applies it.

@@ -4,3 +4,4 @@ test-core-api.sh
 test-api.sh
 openapi.yaml
 tmp/
+k8s/secrets.yaml
