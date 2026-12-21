@@ -21,7 +21,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: api
-          image: ghcr.io/phonkers-base-organization/phonkersbase-api/api:placeholder
+          image: ghcr.io/phonkers-base-organization/phonkersbase-api/api:c92224b2848fd2231aaedd181ce2bd2796968c1c
           ports:
             - name: http
               containerPort: 8080
